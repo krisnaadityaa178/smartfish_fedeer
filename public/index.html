@@ -1,0 +1,544 @@
+    <!DOCTYPE html>
+    <html lang="id">
+    <head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>SmartFish Feeder</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Inter', sans-serif; background: #f0f4f8; color: #1a202c; }
+
+        /* ── Header ── */
+        header {
+        background: linear-gradient(135deg, #1a365d, #2b6cb0);
+        color: white; padding: 16px 24px;
+        display: flex; align-items: center; justify-content: space-between;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+        }
+        .header-left { display: flex; align-items: center; gap: 12px; }
+        .header-left h1 { font-size: 20px; font-weight: 700; }
+        .header-left p  { font-size: 12px; opacity: 0.8; margin-top: 2px; }
+        #clock { font-size: 14px; font-weight: 600; opacity: 0.9; }
+        .conn-dot {
+        display: inline-flex; align-items: center; gap: 6px;
+        font-size: 12px; padding: 4px 10px;
+        background: rgba(255,255,255,0.15); border-radius: 20px;
+        }
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: #fc8181; }
+        .dot.online { background: #68d391; animation: blink 2s infinite; }
+        @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+        /* ── Alert Banner ── */
+        #alert-banner {
+        display: none; background: #fff5f5; border-left: 4px solid #e53e3e;
+        padding: 12px 24px; color: #c53030; font-size: 14px;
+        align-items: center; gap: 10px;
+        }
+        #alert-banner.show { display: flex; }
+
+        /* ── Layout ── */
+        .container { max-width: 1300px; margin: 0 auto; padding: 20px; }
+        .grid-4 { display: grid; grid-template-columns: repeat(4,1fr); gap: 16px; margin-bottom: 16px; }
+        .grid-2 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin-bottom: 16px; }
+        .grid-2b { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+        /* ── Card ── */
+        .card {
+        background: white; border-radius: 12px;
+        padding: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+        }
+        .card-title {
+        font-size: 11px; font-weight: 600; text-transform: uppercase;
+        letter-spacing: 1px; color: #718096; margin-bottom: 12px;
+        }
+
+        /* ── Stat Cards ── */
+        .stat-value { font-size: 36px; font-weight: 700; line-height: 1; margin: 8px 0 4px; }
+        .stat-unit  { font-size: 12px; color: #718096; }
+        .stat-badge {
+        display: inline-block; margin-top: 8px; padding: 3px 10px;
+        border-radius: 20px; font-size: 11px; font-weight: 600;
+        }
+        .badge-ok   { background: #f0fff4; color: #276749; border: 1px solid #9ae6b4; }
+        .badge-warn { background: #fffaf0; color: #c05621; border: 1px solid #fbd38d; }
+        .badge-bad  { background: #fff5f5; color: #c53030; border: 1px solid #feb2b2; }
+
+        .stat-ph   .stat-value { color: #2b6cb0; }
+        .stat-turb .stat-value { color: #2c7a7b; }
+        .stat-motor .stat-value { font-size: 18px; margin-top: 12px; }
+
+        /* ── Feed Button ── */
+        .feed-btn {
+        width: 100%; padding: 14px;
+        background: linear-gradient(135deg, #276749, #38a169);
+        color: white; border: none; border-radius: 10px;
+        font-size: 15px; font-weight: 700; cursor: pointer;
+        transition: all 0.2s; margin-top: 8px;
+        }
+        .feed-btn:hover   { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(56,161,105,0.4); }
+        .feed-btn:active  { transform: translateY(0); }
+        .feed-btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+        #last-feed { font-size: 11px; color: #718096; margin-top: 8px; text-align: center; }
+
+        /* ── Chart ── */
+        .chart-wrap { position: relative; height: 260px; }
+
+        /* ── Schedule ── */
+        .sched-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+        .btn-add {
+        padding: 5px 12px; background: #ebf8ff; color: #2b6cb0;
+        border: 1px solid #bee3f8; border-radius: 6px;
+        font-size: 12px; font-weight: 600; cursor: pointer;
+        }
+        .btn-add:hover { background: #bee3f8; }
+        .sched-list { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow-y: auto; }
+        .sched-item {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 10px 14px; background: #f7fafc;
+        border: 1px solid #e2e8f0; border-radius: 8px;
+        }
+        .sched-time  { font-size: 18px; font-weight: 700; color: #2b6cb0; }
+        .sched-label { font-size: 11px; color: #718096; margin-top: 2px; }
+        .sched-right { display: flex; align-items: center; gap: 10px; }
+        .toggle { position: relative; width: 36px; height: 20px; }
+        .toggle input { opacity: 0; width: 0; height: 0; }
+        .toggle-slider {
+        position: absolute; inset: 0; cursor: pointer;
+        background: #cbd5e0; border-radius: 20px; transition: .3s;
+        }
+        .toggle-slider::before {
+        content:''; position: absolute; width: 14px; height: 14px;
+        left: 3px; top: 3px; background: white; border-radius: 50%; transition: .3s;
+        }
+        .toggle input:checked + .toggle-slider { background: #38a169; }
+        .toggle input:checked + .toggle-slider::before { transform: translateX(16px); }
+        .btn-del { background: none; border: none; color: #cbd5e0; cursor: pointer; font-size: 16px; }
+        .btn-del:hover { color: #e53e3e; }
+
+        /* ── Log Table ── */
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th { text-align: left; padding: 8px 12px; border-bottom: 2px solid #e2e8f0; font-size: 11px; color: #718096; text-transform: uppercase; letter-spacing: 1px; }
+        td { padding: 9px 12px; border-bottom: 1px solid #f0f4f8; }
+        tr:hover td { background: #f7fafc; }
+        .tbl-scroll { max-height: 240px; overflow-y: auto; }
+        .ok  { color: #276749; font-weight: 600; }
+        .bad { color: #c53030; font-weight: 600; }
+
+        /* ── Stat Today ── */
+        .stat-today-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .stat-today-item {
+        background: #f7fafc; border: 1px solid #e2e8f0;
+        border-radius: 8px; padding: 14px; text-align: center;
+        }
+        .stat-today-label { font-size: 10px; color: #718096; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px; }
+        .stat-today-val   { font-size: 26px; font-weight: 700; }
+
+        /* ── Modal ── */
+        .modal-bg {
+        display: none; position: fixed; inset: 0;
+        background: rgba(0,0,0,0.5); z-index: 100;
+        align-items: center; justify-content: center;
+        }
+        .modal-bg.show { display: flex; }
+        .modal {
+        background: white; border-radius: 14px;
+        padding: 28px; width: 340px; box-shadow: 0 20px 60px rgba(0,0,0,0.2);
+        }
+        .modal h3 { font-size: 18px; font-weight: 700; margin-bottom: 20px; }
+        .form-group { margin-bottom: 14px; }
+        .form-group label { display: block; font-size: 12px; font-weight: 600; color: #4a5568; margin-bottom: 6px; }
+        .form-group input {
+        width: 100%; padding: 9px 12px;
+        border: 1px solid #e2e8f0; border-radius: 8px;
+        font-size: 14px; font-family: inherit; outline: none;
+        }
+        .form-group input:focus { border-color: #2b6cb0; }
+        .modal-actions { display: flex; gap: 10px; margin-top: 20px; }
+        .btn-cancel { flex:1; padding: 10px; background: #f7fafc; border: 1px solid #e2e8f0; border-radius: 8px; cursor: pointer; font-family: inherit; }
+        .btn-save   { flex:1; padding: 10px; background: #2b6cb0; color: white; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; font-weight: 600; }
+
+        @media(max-width:1000px) { .grid-4{grid-template-columns:1fr 1fr;} .grid-2{grid-template-columns:1fr;} }
+        @media(max-width:600px)  { .grid-4{grid-template-columns:1fr 1fr;} .grid-2b{grid-template-columns:1fr;} }
+    </style>
+    </head>
+    <body>
+
+    <!-- ── Header ── -->
+    <header>
+    <div class="header-left">
+        <div>🐟</div>
+        <div>
+        <h1>SmartFish Feeder</h1>
+        <p>Sistem Monitoring & Automasi Pakan Ikan</p>
+        </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;">
+        <span id="clock">--:--:--</span>
+        <div class="conn-dot">
+        <span class="dot" id="dot"></span>
+        <span id="conn-text">Offline</span>
+        </div>
+    </div>
+    </header>
+
+    <!-- ── Alert Banner ── -->
+    <div id="alert-banner">
+    ⚠️ <span id="alert-msg">Kondisi air tidak normal!</span>
+    <button onclick="document.getElementById('alert-banner').classList.remove('show')"
+        style="margin-left:auto;background:none;border:none;cursor:pointer;color:#c53030;font-size:18px;">×</button>
+    </div>
+
+    <div class="container">
+
+    <!-- ── Stat Cards ── -->
+    <div class="grid-4">
+
+        <!-- pH -->
+        <div class="card stat-ph">
+        <div class="card-title">Tingkat pH Air</div>
+        <div style="font-size:24px;">🧪</div>
+        <div class="stat-value" id="ph-val">—</div>
+        <div class="stat-unit">pH</div>
+        <div class="stat-badge badge-ok" id="ph-badge">Normal</div>
+        </div>
+
+        <!-- Turbidity -->
+        <div class="card stat-turb">
+        <div class="card-title">Kekeruhan Air</div>
+        <div style="font-size:24px;">💧</div>
+        <div class="stat-value" id="turb-val">—</div>
+        <div class="stat-unit">NTU</div>
+        <div class="stat-badge badge-ok" id="turb-badge">Jernih</div>
+        </div>
+
+        <!-- Motor Status -->
+        <div class="card stat-motor">
+        <div class="card-title">Status Motor</div>
+        <div style="font-size:32px;" id="motor-icon">⚙️</div>
+        <div class="stat-value" id="motor-val">STANDBY</div>
+        </div>
+
+        <!-- Feed Now -->
+        <div class="card" style="display:flex;flex-direction:column;">
+        <div class="card-title">Kontrol Manual</div>
+        <p style="font-size:12px;color:#718096;line-height:1.5;flex:1;">
+            Jalankan motor pakan sekarang dari website.
+        </p>
+        <button class="feed-btn" id="feed-btn" onclick="triggerMotor()">
+            🍃 Beri Pakan Sekarang
+        </button>
+        <div id="last-feed">Terakhir: —</div>
+        </div>
+
+    </div>
+
+    <!-- ── Chart + Schedule ── -->
+    <div class="grid-2">
+        <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <div class="card-title" style="margin:0;">Grafik pH & Kekeruhan</div>
+            <div style="display:flex;gap:6px;">
+            <button class="btn-add" onclick="loadChart(6)">6 Jam</button>
+            <button class="btn-add" onclick="loadChart(12)">12 Jam</button>
+            <button class="btn-add" onclick="loadChart(24)">24 Jam</button>
+            </div>
+        </div>
+        <div class="chart-wrap"><canvas id="chart"></canvas></div>
+        </div>
+
+        <div class="card">
+        <div class="sched-header">
+            <div class="card-title" style="margin:0;">Jadwal Pakan Otomatis</div>
+            <button class="btn-add" onclick="openModal()">+ Tambah</button>
+        </div>
+        <div class="sched-list" id="sched-list">
+            <div style="text-align:center;color:#718096;font-size:13px;padding:20px;">Memuat...</div>
+        </div>
+        </div>
+    </div>
+
+    <!-- ── Log + Stats ── -->
+    <div class="grid-2b">
+        <div class="card">
+        <div class="card-title">Log Sensor Terbaru</div>
+        <div class="tbl-scroll">
+            <table>
+            <thead><tr><th>Waktu</th><th>pH</th><th>Kekeruhan</th><th>Status</th></tr></thead>
+            <tbody id="log-body">
+                <tr><td colspan="4" style="text-align:center;color:#718096;padding:20px;">Memuat data...</td></tr>
+            </tbody>
+            </table>
+        </div>
+        </div>
+
+        <div class="card">
+        <div class="card-title">Statistik Hari Ini</div>
+        <div class="stat-today-grid">
+            <div class="stat-today-item">
+            <div class="stat-today-label">Rata-rata pH</div>
+            <div class="stat-today-val" id="avg-ph" style="color:#2b6cb0;">—</div>
+            </div>
+            <div class="stat-today-item">
+            <div class="stat-today-label">Rata-rata NTU</div>
+            <div class="stat-today-val" id="avg-turb" style="color:#2c7a7b;">—</div>
+            </div>
+            <div class="stat-today-item">
+            <div class="stat-today-label">Total Pakan</div>
+            <div class="stat-today-val" id="motor-today" style="color:#276749;">—</div>
+            </div>
+            <div class="stat-today-item">
+            <div class="stat-today-label">Total Alert</div>
+            <div class="stat-today-val" id="total-alert" style="color:#c53030;">—</div>
+            </div>
+        </div>
+        </div>
+    </div>
+
+    </div>
+
+    <!-- ── Modal Tambah Jadwal ── -->
+    <div class="modal-bg" id="modal">
+    <div class="modal">
+        <h3>Tambah Jadwal Pakan</h3>
+        <div class="form-group">
+        <label>Label</label>
+        <input type="text" id="s-label" placeholder="cth: Pagi, Malam..." />
+        </div>
+        <div class="form-group">
+        <label>Waktu</label>
+        <input type="time" id="s-time" />
+        </div>
+        <div class="modal-actions">
+        <button class="btn-cancel" onclick="closeModal()">Batal</button>
+        <button class="btn-save"   onclick="saveSchedule()">Simpan</button>
+        </div>
+    </div>
+    </div>
+
+    <script>
+    const SERVER = window.location.origin;
+    const socket = io(SERVER);
+
+    // ── Realtime Socket ──────────────────────────────────────
+    socket.on('connect', () => {
+        setOnline(true);
+        loadAll();
+    });
+    socket.on('disconnect', () => setOnline(false));
+
+    socket.on('sensorUpdate', d => {
+        updateStats(d);
+        prependLog(d);
+        loadStatToday();
+    });
+
+    socket.on('waterAlert', d => {
+        showAlert(`⚠️ pH: ${d.ph} | Turbidity: ${d.turbidity} NTU — Kondisi air tidak normal!`);
+    });
+
+    socket.on('motorTriggered', d => {
+        document.getElementById('motor-icon').textContent = '🔄';
+        document.getElementById('motor-val').textContent  = 'JALAN';
+        document.getElementById('motor-val').style.color  = '#2b6cb0';
+        document.getElementById('last-feed').textContent  = 'Terakhir: ' + new Date().toLocaleTimeString('id-ID');
+        if (d.source === 'schedule') {
+        showAlert(`🍃 Jadwal "${d.label}" dieksekusi jam ${d.time}`);
+        }
+        // Reset motor status setelah 16 detik (15 detik motor + 1 detik buffer)
+        setTimeout(() => {
+        document.getElementById('motor-icon').textContent = '⚙️';
+        document.getElementById('motor-val').textContent  = 'STANDBY';
+        document.getElementById('motor-val').style.color  = '';
+        }, 16000);
+    });
+
+    // ── Clock ────────────────────────────────────────────────
+    setInterval(() => {
+        document.getElementById('clock').textContent =
+        new Date().toLocaleTimeString('id-ID', { hour12: false });
+    }, 1000);
+
+    // ── Connection Status ────────────────────────────────────
+    function setOnline(ok) {
+        document.getElementById('dot').className       = 'dot' + (ok ? ' online' : '');
+        document.getElementById('conn-text').textContent = ok ? 'Online' : 'Offline';
+    }
+
+    // ── Update Stat Cards ────────────────────────────────────
+    function updateStats(d) {
+        const ph   = parseFloat(d.ph);
+        const turb = parseFloat(d.turbidity);
+
+        document.getElementById('ph-val').textContent   = ph.toFixed(2);
+        document.getElementById('turb-val').textContent = turb.toFixed(1);
+
+        const phBadge = document.getElementById('ph-badge');
+        if (ph >= 6.5 && ph <= 8.5) {
+        phBadge.className = 'stat-badge badge-ok'; phBadge.textContent = 'Normal';
+        } else {
+        phBadge.className = 'stat-badge badge-bad'; phBadge.textContent = 'Tidak Normal';
+        }
+
+        const tBadge = document.getElementById('turb-badge');
+        if (turb <= 100) {
+        tBadge.className = 'stat-badge badge-ok'; tBadge.textContent = 'Jernih';
+        } else {
+        tBadge.className = 'stat-badge badge-bad'; tBadge.textContent = 'Keruh';
+        }
+    }
+
+    // ── Alert Banner ─────────────────────────────────────────
+    function showAlert(msg) {
+        document.getElementById('alert-msg').textContent = msg;
+        document.getElementById('alert-banner').classList.add('show');
+        setTimeout(() => document.getElementById('alert-banner').classList.remove('show'), 10000);
+    }
+
+    // ── Trigger Motor ────────────────────────────────────────
+    async function triggerMotor() {
+        const btn = document.getElementById('feed-btn');
+        btn.disabled = true; btn.textContent = '⏳ Mengirim...';
+        try {
+        await fetch(`${SERVER}/api/motor-trigger`, { method: 'POST' });
+        btn.textContent = '✅ Perintah Terkirim!';
+        } catch(e) {
+        btn.textContent = '❌ Gagal, coba lagi';
+        }
+        setTimeout(() => { btn.textContent = '🍃 Beri Pakan Sekarang'; btn.disabled = false; }, 3000);
+    }
+
+    // ── Load Log Table ───────────────────────────────────────
+    async function loadLog() {
+        const d = await (await fetch(`${SERVER}/api/history?limit=20`)).json();
+        const tbody = document.getElementById('log-body');
+        if (!d.length) {
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#718096;padding:16px;">Belum ada data</td></tr>';
+        return;
+        }
+        tbody.innerHTML = d.map(r => `
+        <tr>
+            <td>${new Date(r.created_at).toLocaleString('id-ID')}</td>
+            <td>${parseFloat(r.ph).toFixed(2)}</td>
+            <td>${parseFloat(r.turbidity).toFixed(1)} NTU</td>
+            <td class="${r.water_ok ? 'ok' : 'bad'}">${r.water_ok ? '✔ Normal' : '✘ Alert'}</td>
+        </tr>`).join('');
+    }
+
+    function prependLog(d) {
+        const tbody = document.getElementById('log-body');
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+        <td>${new Date().toLocaleString('id-ID')}</td>
+        <td>${parseFloat(d.ph).toFixed(2)}</td>
+        <td>${parseFloat(d.turbidity).toFixed(1)} NTU</td>
+        <td class="${d.water_ok ? 'ok' : 'bad'}">${d.water_ok ? '✔ Normal' : '✘ Alert'}</td>`;
+        tbody.insertBefore(tr, tbody.firstChild);
+        if (tbody.children.length > 20) tbody.removeChild(tbody.lastChild);
+    }
+
+    // ── Load Statistik Hari Ini ──────────────────────────────
+    async function loadStatToday() {
+        const d = await (await fetch(`${SERVER}/api/stats`)).json();
+        document.getElementById('avg-ph').textContent      = d.today.avg_ph    ? parseFloat(d.today.avg_ph).toFixed(2)   : '—';
+        document.getElementById('avg-turb').textContent    = d.today.avg_turb  ? parseFloat(d.today.avg_turb).toFixed(1) : '—';
+        document.getElementById('motor-today').textContent = d.motor_today ?? '—';
+        document.getElementById('total-alert').textContent = d.today.total_alert ?? '—';
+        if (d.latest && d.latest.ph) updateStats(d.latest);
+    }
+
+    // ── Load Chart ───────────────────────────────────────────
+    let chartInst = null;
+    async function loadChart(jam = 24) {
+        const d = await (await fetch(`${SERVER}/api/chart`)).json();
+        const labels = d.map(r => new Date(r.created_at).toLocaleTimeString('id-ID', {hour:'2-digit',minute:'2-digit'}));
+        if (chartInst) chartInst.destroy();
+        chartInst = new Chart(document.getElementById('chart').getContext('2d'), {
+        type: 'line',
+        data: {
+            labels,
+            datasets: [
+            {
+                label: 'pH', data: d.map(r => parseFloat(r.ph)),
+                borderColor: '#2b6cb0', backgroundColor: 'rgba(43,108,176,0.08)',
+                tension: 0.4, fill: true, pointRadius: 2, yAxisID: 'y'
+            },
+            {
+                label: 'Turbidity (NTU)', data: d.map(r => parseFloat(r.turbidity)),
+                borderColor: '#2c7a7b', backgroundColor: 'rgba(44,122,123,0.08)',
+                tension: 0.4, fill: true, pointRadius: 2, yAxisID: 'y1'
+            }
+            ]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { labels: { font: { family: 'Inter', size: 11 } } } },
+            scales: {
+            x:  { ticks: { maxTicksLimit: 8, font: { size: 10 } }, grid: { color: '#f0f4f8' } },
+            y:  { type: 'linear', position: 'left',  min: 0, max: 14, ticks: { color: '#2b6cb0', font: { size: 10 } } },
+            y1: { type: 'linear', position: 'right', min: 0, ticks: { color: '#2c7a7b', font: { size: 10 } }, grid: { drawOnChartArea: false } }
+            }
+        }
+        });
+    }
+
+    // ── Load Jadwal ──────────────────────────────────────────
+    async function loadSchedules() {
+        const d = await (await fetch(`${SERVER}/api/schedules`)).json();
+        const list = document.getElementById('sched-list');
+        if (!d.length) {
+        list.innerHTML = '<div style="text-align:center;color:#718096;font-size:13px;padding:16px;">Belum ada jadwal</div>';
+        return;
+        }
+        list.innerHTML = d.map(s => `
+        <div class="sched-item">
+            <div>
+            <div class="sched-time">${s.feed_time.slice(0,5)}</div>
+            <div class="sched-label">${s.label}</div>
+            </div>
+            <div class="sched-right">
+            <label class="toggle">
+                <input type="checkbox" ${s.is_active ? 'checked' : ''}
+                onchange="toggleSched(${s.id}, this.checked, '${s.label}', '${s.feed_time}')">
+                <span class="toggle-slider"></span>
+            </label>
+            <button class="btn-del" onclick="deleteSched(${s.id})">×</button>
+            </div>
+        </div>`).join('');
+    }
+
+    async function toggleSched(id, active, label, feed_time) {
+        await fetch(`${SERVER}/api/schedules/${id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label, feed_time, is_active: active ? 1 : 0 })
+        });
+    }
+
+    async function deleteSched(id) {
+        if (!confirm('Hapus jadwal ini?')) return;
+        await fetch(`${SERVER}/api/schedules/${id}`, { method: 'DELETE' });
+        loadSchedules();
+    }
+
+    function openModal()  { document.getElementById('modal').classList.add('show'); }
+    function closeModal() { document.getElementById('modal').classList.remove('show'); }
+
+    async function saveSchedule() {
+        const label = document.getElementById('s-label').value || 'Jadwal Baru';
+        const time  = document.getElementById('s-time').value;
+        if (!time) { alert('Waktu wajib diisi!'); return; }
+        await fetch(`${SERVER}/api/schedules`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label, feed_time: time + ':00' })
+        });
+        closeModal(); loadSchedules();
+    }
+
+    function loadAll() { loadLog(); loadStatToday(); loadChart(24); loadSchedules(); }
+    loadAll();
+    </script>
+    </body>
+    </html>
